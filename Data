@@ -1,4 +1,4 @@
-USE BD_Tambo;
+USE TAMBO;
 GO
 
 -- 1. CATEGORIAS (5)
