@@ -1,0 +1,27 @@
+USE master;
+GO
+
+CREATE LOGIN usr_tambo_operador WITH PASSWORD = N'Tambo123', CHECK_POLICY = OFF;
+CREATE LOGIN usr_tambo_lector WITH PASSWORD = N'Lector123', CHECK_POLICY = OFF;
+GO
+
+USE TAMBO;
+GO
+
+CREATE USER usr_tambo_operador FOR LOGIN usr_tambo_operador;
+CREATE USER usr_tambo_lector FOR LOGIN usr_tambo_lector;
+GO
+
+-- Usuario 1: Modifica datos y ejecuta procedimientos
+ALTER ROLE db_datareader ADD MEMBER usr_tambo_operador;
+ALTER ROLE db_datawriter ADD MEMBER usr_tambo_operador;
+GRANT EXECUTE TO usr_tambo_operador;
+GO
+
+-- Usuario 2: Solo observa (lectura)
+ALTER ROLE db_datareader ADD MEMBER usr_tambo_lector;
+GRANT SELECT ON dbo.fn_ProductosBajoStock TO usr_tambo_lector;
+GRANT EXECUTE ON dbo.fn_CalcularMargenGanancia TO usr_tambo_lector;
+GRANT EXECUTE ON dbo.sp_ReporteCierreCaja TO usr_tambo_lector;
+DENY INSERT, UPDATE, DELETE ON SCHEMA::dbo TO usr_tambo_lector;
+GO
