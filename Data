@@ -1,0 +1,92 @@
+USE BD_Tambo;
+GO
+
+-- 1. CATEGORIAS (5)
+INSERT INTO CATEGORIA (nombre, descripcion) VALUES
+(N'Bebidas', N'Gaseosas, aguas, jugos y energizantes'),
+(N'Cervezas y Licores', N'Cervezas en lata, botella, vinos y destilados'),
+(N'Comida Rápida', N'Empanadas, hamburguesas, choripanes y combos'),
+(N'Snacks y Galletas', N'Papas fritas, piqueos, chocolates y galletas'),
+(N'Lácteos y Embutidos', N'Leches, yogures, quesos y jamonadas');
+
+-- 2. PRODUCTOS (8)
+INSERT INTO PRODUCTO (id_categoria, codigo_barras, nombre, marca, precio_actual, estado) VALUES
+(1, '7750182001234', N'Inca Kola 500 ml', N'Inca Kola', 3.50, 1),
+(1, '7750182005678', N'Agua San Luis Sin Gas 625 ml', N'San Luis', 2.00, 1),
+(2, '7750243001122', N'Cerveza Pilsen Callao Lata 355 ml', N'Pilsen', 4.50, 1),
+(2, '7750243003344', N'Six Pack Cerveza Cusqueña Trigo', N'Cusqueña', 25.90, 1),
+(3, '2000000000015', N'Empanada de Carne', N'Tambo', 4.90, 1),
+(3, '2000000000022', N'Combo 2 Empanadas + Gaseosa', N'Tambo', 10.90, 1),
+(4, '7750670008899', N'Papas Lays Clásicas 85 g', N'Lays', 4.50, 1),
+(5, '7750885004411', N'Leche Gloria Azul Tarro 400 g', N'Gloria', 4.20, 1);
+
+-- 3. PROVEEDORES (4)
+INSERT INTO PROVEEDOR (ruc, razon_social, celular, correo, estado) VALUES
+('20101024645', N'Arca Continental Lindley S.A.', 987654321, 'pedidos@lindley.pe', 1),
+('20100113610', N'Unión de Cervecerías Peruanas Backus S.A.A.', 998877665, 'ventas@backus.com.pe', 1),
+('20100190797', N'Leche Gloria S.A.', 945612378, 'distribucion@gloria.com.pe', 1),
+('20512345678', N'Distribuidora Mayorista Lima Norte S.A.C.', 912345678, 'contacto@mayoristaln.pe', 1);
+
+-- 4. PRODUCTO_PROVEEDOR (Relación N:M con costos reales y proveedor principal/alterno)
+INSERT INTO PRODUCTO_PROVEEDOR (id_producto, id_proveedor, precio_compra, es_principal) VALUES
+(1, 1, 2.10, 1),
+(1, 4, 2.30, 0),
+(2, 1, 1.10, 1),
+(3, 2, 2.90, 1),
+(4, 2, 18.50, 1),
+(7, 4, 2.80, 1),
+(8, 3, 3.10, 1);
+
+-- 5. CLIENTES (4: Genérico, DNI, RUC y Carnet de Extranjería)
+INSERT INTO CLIENTE (tipo_doc, num_doc, nombres_razon, direccion) VALUES
+('SIN_DOC', NULL, N'Público General', NULL),
+('DNI', '45891234', N'Carlos Alberto Mendoza Quispe', N'Av. Universitaria 4520, Comas'),
+('RUC', '20604589123', N'Inversiones y Servicios El Sol S.A.C.', N'Av. Túpac Amaru 1240, Comas'),
+('CE', '001458963', N'María Fernanda Gómez Rojas', N'Jr. Los Pinos 312, Los Olivos');
+
+-- 6. EMPLEADOS (3: Cajeros y Administrador)
+INSERT INTO EMPLEADO (tipo_doc, num_doc, nombres, cargo, estado) VALUES
+('DNI', '72458912', N'Luis Fernando Rojas Huamán', N'Cajero', 1),
+('DNI', '74125896', N'Ana Sofía Paredes Torres', N'Cajero', 1),
+('CE', '002589631', N'José Alejandro Silva Mora', N'Administrador de Tienda', 1);
+
+-- 7. TIENDAS (3 sedes en Lima Norte)
+INSERT INTO TIENDA (codigo_local, nombre_sede, direccion, distrito) VALUES
+('TMB-045', N'Tambo Universitaria Comas', N'Av. Universitaria Norte 6510', N'Comas'),
+('TMB-082', N'Tambo Belaunde', N'Av. Víctor Andrés Belaunde Este 315', N'Comas'),
+('TMB-110', N'Tambo MegaPlaza', N'Av. Alfredo Mendiola 3698', N'Independencia');
+
+-- 8. STOCK_ALMACEN (Inventario inicial por tienda)
+INSERT INTO STOCK_ALMACEN (id_tienda, id_producto, cantidad_actual, stock_minimo) VALUES
+(1, 1, 120, 20),
+(1, 2, 95, 15),
+(1, 3, 180, 30),
+(1, 4, 40, 10),
+(1, 5, 35, 8),
+(1, 7, 60, 12),
+(2, 1, 85, 20),
+(2, 3, 110, 25),
+(3, 4, 55, 10);
+
+-- 9. COMPROBANTE_VENTA (3 ventas: Boleta rápida, Boleta con promo y Factura empresa)
+-- Nota: El subtotal ingresado es la base imponible (sin IGV); SQL Server calcula igv y total solos.
+INSERT INTO COMPROBANTE_VENTA (id_cliente, id_empleado, id_tienda, tipo_comprobante, serie, correlativo, subtotal) VALUES
+(1, 1, 1, 'BOLETA', 'B045', 1001, 10.08),
+(2, 1, 1, 'BOLETA', 'B045', 1002, 27.03),
+(3, 2, 1, 'FACTURA', 'F045', 501, 109.75);
+
+-- 10. DETALLE_VENTA (Incluye ejemplo con descuento promocional en la venta 2)
+INSERT INTO DETALLE_VENTA (id_comprobante, id_producto, cantidad, precio_unitario, descuento) VALUES
+(1, 1, 2, 3.50, 0.00),
+(1, 5, 1, 4.90, 0.00),
+(2, 4, 1, 25.90, 0.00),
+(2, 7, 2, 4.50, 3.00),
+(3, 4, 5, 25.90, 0.00);
+
+-- 11. PAGO (Incluye pago simple y pago mixto Efectivo + Yape en la venta 2)
+INSERT INTO PAGO (id_comprobante, metodo_pago, monto, num_operacion) VALUES
+(1, 'YAPE', 11.90, 'YP-985412'),
+(2, 'EFECTIVO', 20.00, NULL),
+(2, 'YAPE', 11.90, 'YP-985499'),
+(3, 'TARJETA', 129.50, 'POS-451287');
+GO
