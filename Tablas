@@ -1,0 +1,119 @@
+CREATE DATABASE BD_Tambo;
+GO
+
+USE BD_Tambo;
+GO
+
+CREATE TABLE CATEGORIA (
+    id_categoria SMALLINT IDENTITY(1,1) PRIMARY KEY,
+    nombre NVARCHAR(50) NOT NULL UNIQUE,
+    descripcion NVARCHAR(150) NULL
+);
+
+CREATE TABLE PRODUCTO (
+    id_producto INT IDENTITY(1,1) PRIMARY KEY,
+    id_categoria SMALLINT NOT NULL,
+    codigo_barras CHAR(13) NOT NULL UNIQUE,
+    nombre NVARCHAR(100) NOT NULL,
+    marca NVARCHAR(50) NULL,
+    precio_actual DECIMAL(4,2) NOT NULL CHECK (precio_actual >= 0),
+    estado BIT NOT NULL DEFAULT 1,
+    CONSTRAINT FK_Producto_Categoria FOREIGN KEY (id_categoria) REFERENCES CATEGORIA(id_categoria)
+);
+
+CREATE TABLE PROVEEDOR (
+    id_proveedor SMALLINT IDENTITY(1,1) PRIMARY KEY,
+    ruc CHAR(11) NOT NULL UNIQUE,
+    razon_social NVARCHAR(150) NOT NULL,
+    celular INT NULL CHECK (celular BETWEEN 900000000 AND 999999999),
+    correo VARCHAR(100) NULL,
+    estado BIT NOT NULL DEFAULT 1
+);
+
+CREATE TABLE PRODUCTO_PROVEEDOR (
+    id_producto_proveedor INT IDENTITY(1,1) PRIMARY KEY,
+    id_producto INT NOT NULL,
+    id_proveedor SMALLINT NOT NULL,
+    precio_compra DECIMAL(4,2) NOT NULL CHECK (precio_compra >= 0),
+    es_principal BIT NOT NULL DEFAULT 1,
+    CONSTRAINT FK_ProdProv_Producto FOREIGN KEY (id_producto) REFERENCES PRODUCTO(id_producto),
+    CONSTRAINT FK_ProdProv_Proveedor FOREIGN KEY (id_proveedor) REFERENCES PROVEEDOR(id_proveedor),
+    CONSTRAINT UQ_Producto_Proveedor UNIQUE (id_producto, id_proveedor)
+);
+
+CREATE TABLE CLIENTE (
+    id_cliente INT IDENTITY(1,1) PRIMARY KEY,
+    tipo_doc VARCHAR(10) NOT NULL,
+    num_doc VARCHAR(12) NULL,
+    nombres_razon NVARCHAR(150) NOT NULL,
+    direccion NVARCHAR(150) NULL
+);
+
+CREATE TABLE EMPLEADO (
+    id_empleado INT IDENTITY(1,1) PRIMARY KEY,
+    tipo_doc VARCHAR(10) NOT NULL,
+    num_doc VARCHAR(12) NOT NULL UNIQUE,
+    nombres NVARCHAR(100) NOT NULL,
+    cargo NVARCHAR(50) NOT NULL,
+    estado BIT NOT NULL DEFAULT 1
+);
+
+CREATE TABLE TIENDA (
+    id_tienda SMALLINT IDENTITY(1,1) PRIMARY KEY,
+    codigo_local VARCHAR(10) NOT NULL UNIQUE,
+    nombre_sede NVARCHAR(100) NOT NULL,
+    direccion NVARCHAR(150) NOT NULL,
+    distrito NVARCHAR(50) NOT NULL
+);
+
+CREATE TABLE STOCK_ALMACEN (
+    id_stock INT IDENTITY(1,1) PRIMARY KEY,
+    id_tienda SMALLINT NOT NULL,
+    id_producto INT NOT NULL,
+    cantidad_actual SMALLINT NOT NULL DEFAULT 0 CHECK (cantidad_actual >= 0),
+    stock_minimo SMALLINT NOT NULL DEFAULT 5 CHECK (stock_minimo >= 0),
+    CONSTRAINT FK_Stock_Tienda FOREIGN KEY (id_tienda) REFERENCES TIENDA(id_tienda),
+    CONSTRAINT FK_Stock_Producto FOREIGN KEY (id_producto) REFERENCES PRODUCTO(id_producto),
+    CONSTRAINT UQ_Tienda_Producto UNIQUE (id_tienda, id_producto)
+);
+
+CREATE TABLE COMPROBANTE_VENTA (
+    id_comprobante INT IDENTITY(1,1) PRIMARY KEY,
+    id_cliente INT NULL,
+    id_empleado INT NOT NULL,
+    id_tienda SMALLINT NOT NULL,
+    tipo_comprobante VARCHAR(15) NOT NULL,
+    serie CHAR(4) NOT NULL,
+    correlativo INT NOT NULL,
+    fecha_hora DATETIME2(0) NOT NULL DEFAULT SYSDATETIME(),
+    subtotal DECIMAL(6,2) NOT NULL DEFAULT 0 CHECK (subtotal >= 0),
+    igv AS CAST(subtotal * 0.18 AS DECIMAL(5,2)) PERSISTED,
+    total AS CAST(subtotal * 1.18 AS DECIMAL(6,2)) PERSISTED,
+    CONSTRAINT FK_Venta_Cliente FOREIGN KEY (id_cliente) REFERENCES CLIENTE(id_cliente),
+    CONSTRAINT FK_Venta_Empleado FOREIGN KEY (id_empleado) REFERENCES EMPLEADO(id_empleado),
+    CONSTRAINT FK_Venta_Tienda FOREIGN KEY (id_tienda) REFERENCES TIENDA(id_tienda),
+    CONSTRAINT UQ_Serie_Correlativo UNIQUE (serie, correlativo)
+);
+
+CREATE TABLE DETALLE_VENTA (
+    id_detalle INT IDENTITY(1,1) PRIMARY KEY,
+    id_comprobante INT NOT NULL,
+    id_producto INT NOT NULL,
+    cantidad SMALLINT NOT NULL CHECK (cantidad > 0),
+    precio_unitario DECIMAL(4,2) NOT NULL CHECK (precio_unitario >= 0),
+    descuento DECIMAL(5,2) NOT NULL DEFAULT 0 CHECK (descuento >= 0),
+    subtotal AS CAST((cantidad * precio_unitario) - descuento AS DECIMAL(5,2)) PERSISTED,
+    CONSTRAINT FK_Detalle_Venta FOREIGN KEY (id_comprobante) REFERENCES COMPROBANTE_VENTA(id_comprobante),
+    CONSTRAINT FK_Detalle_Producto FOREIGN KEY (id_producto) REFERENCES PRODUCTO(id_producto),
+    CONSTRAINT CK_Descuento_Valido CHECK (descuento <= (cantidad * precio_unitario))
+);
+
+CREATE TABLE PAGO (
+    id_pago INT IDENTITY(1,1) PRIMARY KEY,
+    id_comprobante INT NOT NULL,
+    metodo_pago VARCHAR(20) NOT NULL,
+    monto DECIMAL(6,2) NOT NULL CHECK (monto > 0),
+    num_operacion VARCHAR(50) NULL,
+    CONSTRAINT FK_Pago_Venta FOREIGN KEY (id_comprobante) REFERENCES COMPROBANTE_VENTA(id_comprobante)
+);
+GO
