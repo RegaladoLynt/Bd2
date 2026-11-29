@@ -1,0 +1,186 @@
+USE TAMBO;
+GO
+
+-- =========================================================================
+-- 1. TRIGGER AUTOMÁTICO (Descuenta stock y recalcula el total de la venta)
+-- =========================================================================
+CREATE TRIGGER trg_ActualizarVentaYStock
+ON DETALLE_VENTA
+AFTER INSERT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- Descontar stock en la tienda donde se realizó la venta
+    UPDATE sa
+    SET sa.cantidad_actual = sa.cantidad_actual - i.cantidad
+    FROM STOCK_ALMACEN sa
+    INNER JOIN COMPROBANTE_VENTA cv ON sa.id_tienda = cv.id_tienda
+    INNER JOIN inserted i ON cv.id_comprobante = i.id_comprobante AND sa.id_producto = i.id_producto;
+
+    -- Recalcular base imponible (subtotal sin IGV) en COMPROBANTE_VENTA
+    UPDATE cv
+    SET cv.subtotal = ISNULL((
+        SELECT CAST(SUM(subtotal) / 1.18 AS DECIMAL(6,2))
+        FROM DETALLE_VENTA
+        WHERE id_comprobante = cv.id_comprobante
+    ), 0)
+    FROM COMPROBANTE_VENTA cv
+    INNER JOIN inserted i ON cv.id_comprobante = i.id_comprobante;
+END;
+GO
+
+-- =========================================================================
+-- 2. FUNCIONES (Cálculos reutilizables)
+-- =========================================================================
+
+-- Función Escalar: Calcula la ganancia unitaria de un producto
+CREATE FUNCTION fn_CalcularMargenGanancia (@id_producto INT)
+RETURNS DECIMAL(4,2)
+AS
+BEGIN
+    DECLARE @margen DECIMAL(4,2);
+
+    SELECT @margen = p.precio_actual - pp.precio_compra
+    FROM PRODUCTO p
+    INNER JOIN PRODUCTO_PROVEEDOR pp ON p.id_producto = pp.id_producto
+    WHERE p.id_producto = @id_producto AND pp.es_principal = 1;
+
+    RETURN ISNULL(@margen, 0.00);
+END;
+GO
+
+-- Función de Tabla: Lista productos con stock bajo y su proveedor principal
+CREATE FUNCTION fn_ProductosBajoStock (@id_tienda SMALLINT)
+RETURNS TABLE
+AS
+RETURN (
+    SELECT 
+        t.nombre_sede AS Tienda,
+        p.codigo_barras AS CodigoBarras,
+        p.nombre AS Producto,
+        sa.cantidad_actual AS StockActual,
+        sa.stock_minimo AS StockMinimo,
+        pr.razon_social AS ProveedorPrincipal,
+        pr.celular AS CelularProveedor
+    FROM STOCK_ALMACEN sa
+    INNER JOIN TIENDA t ON sa.id_tienda = t.id_tienda
+    INNER JOIN PRODUCTO p ON sa.id_producto = p.id_producto
+    LEFT JOIN PRODUCTO_PROVEEDOR pp ON p.id_producto = pp.id_producto AND pp.es_principal = 1
+    LEFT JOIN PROVEEDOR pr ON pp.id_proveedor = pr.id_proveedor
+    WHERE sa.id_tienda = @id_tienda 
+      AND sa.cantidad_actual <= sa.stock_minimo
+);
+GO
+
+-- =========================================================================
+-- 3. PROCEDIMIENTOS ALMACENADOS (Operaciones del POS y Almacén)
+-- =========================================================================
+
+-- SP 1: Abrir una nueva venta calculando automáticamente el correlativo
+CREATE PROCEDURE sp_RegistrarVentaCabecera
+    @id_cliente INT = NULL,
+    @id_empleado INT,
+    @id_tienda SMALLINT,
+    @tipo_comprobante VARCHAR(15),
+    @serie CHAR(4),
+    @nuevo_id_comprobante INT OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @siguiente_correlativo INT;
+
+    SELECT @siguiente_correlativo = ISNULL(MAX(correlativo), 0) + 1
+    FROM COMPROBANTE_VENTA
+    WHERE serie = @serie;
+
+    INSERT INTO COMPROBANTE_VENTA (id_cliente, id_empleado, id_tienda, tipo_comprobante, serie, correlativo, subtotal)
+    VALUES (@id_cliente, @id_empleado, @id_tienda, @tipo_comprobante, @serie, @siguiente_correlativo, 0.00);
+
+    SET @nuevo_id_comprobante = SCOPE_IDENTITY();
+END;
+GO
+
+-- SP 2: Escanear y agregar un producto a la venta validando stock disponible
+CREATE PROCEDURE sp_AgregarProductoVenta
+    @id_comprobante INT,
+    @codigo_barras CHAR(13),
+    @cantidad SMALLINT,
+    @descuento DECIMAL(5,2) = 0.00
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @id_producto INT, @precio DECIMAL(4,2), @id_tienda SMALLINT, @stock_disponible SMALLINT;
+
+    SELECT @id_producto = id_producto, @precio = precio_actual
+    FROM PRODUCTO
+    WHERE codigo_barras = @codigo_barras AND estado = 1;
+
+    IF @id_producto IS NULL
+    BEGIN
+        RAISERROR('El producto no existe o está inactivo.', 16, 1);
+        RETURN;
+    END
+
+    SELECT @id_tienda = id_tienda FROM COMPROBANTE_VENTA WHERE id_comprobante = @id_comprobante;
+
+    SELECT @stock_disponible = cantidad_actual 
+    FROM STOCK_ALMACEN 
+    WHERE id_tienda = @id_tienda AND id_producto = @id_producto;
+
+    IF ISNULL(@stock_disponible, 0) < @cantidad
+    BEGIN
+        RAISERROR('Stock insuficiente en esta tienda para completar la venta.', 16, 1);
+        RETURN;
+    END
+
+    INSERT INTO DETALLE_VENTA (id_comprobante, id_producto, cantidad, precio_unitario, descuento)
+    VALUES (@id_comprobante, @id_producto, @cantidad, @precio, @descuento);
+END;
+GO
+
+-- SP 3: Reponer mercadería cuando llega el proveedor
+CREATE PROCEDURE sp_ReponerStock
+    @id_tienda SMALLINT,
+    @id_producto INT,
+    @cantidad_ingreso SMALLINT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF EXISTS (SELECT 1 FROM STOCK_ALMACEN WHERE id_tienda = @id_tienda AND id_producto = @id_producto)
+    BEGIN
+        UPDATE STOCK_ALMACEN
+        SET cantidad_actual = cantidad_actual + @cantidad_ingreso
+        WHERE id_tienda = @id_tienda AND id_producto = @id_producto;
+    END
+    ELSE
+    BEGIN
+        INSERT INTO STOCK_ALMACEN (id_tienda, id_producto, cantidad_actual, stock_minimo)
+        VALUES (@id_tienda, @id_producto, @cantidad_ingreso, 5);
+    END
+END;
+GO
+
+-- SP 4: Reporte de cierre de caja por tienda y fecha
+CREATE PROCEDURE sp_ReporteCierreCaja
+    @id_tienda SMALLINT,
+    @fecha DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT 
+        t.nombre_sede AS Sede,
+        p.metodo_pago AS MetodoPago,
+        COUNT(DISTINCT cv.id_comprobante) AS CantidadVentas,
+        SUM(p.monto) AS TotalRecaudado
+    FROM PAGO p
+    INNER JOIN COMPROBANTE_VENTA cv ON p.id_comprobante = cv.id_comprobante
+    INNER JOIN TIENDA t ON cv.id_tienda = t.id_tienda
+    WHERE cv.id_tienda = @id_tienda
+      AND CAST(cv.fecha_hora AS DATE) = @fecha
+    GROUP BY t.nombre_sede, p.metodo_pago
+    ORDER BY TotalRecaudado DESC;
+END;
+GO
